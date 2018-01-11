@@ -82,8 +82,10 @@ func main() {
   //check err
 
   // starts the server, initial connects will also be interrupted by the context etc
+  // you can run this in a go routine but its up to you to track when thats started
+  // and only register agents, registration etc after its initial connection
   wg.Add(1)
-  go cserver.Run(ctx, wg)
+  cserver.Run(ctx, wg)
 
   for {
     select {
@@ -186,14 +188,17 @@ With this package we need to make a small change to our earlier `main()` functio
 We can create a custom agent so users can interact with us from the outside, here I'll just have one that flips a flag for some kind of circuit breaker for example.
 
 ```go
+// flag the agent manages and other parts should check
 var suspendProcessing = false
 
+// reply structure for the RPC agent
 type switchReply struct {
   Message string `json:"message"`
   State   bool `json:"state"`
 }
 
 func registerAgent(ctx context.Context) error {
+  // mcollective like metadata
   m := &agents.Metadata{
     Name:        "circuit_breaker",
     Description: "Circuit Breaker",
@@ -209,6 +214,8 @@ func registerAgent(ctx context.Context) error {
   err := agent.RegisterAction("switch", switchAction)
   // check err
 
+  // adds the agent to the running instance of the server
+  // this has to happen after its initial connect
   return cserver.RegisterAgent(ctx, "circuit_breaker", agent)
 }
 
