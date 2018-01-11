@@ -496,6 +496,8 @@ DEBU[0100] Publishing 769 bytes to acme.reply.dev1.devco.net.25473.2
 INFO[0105] work cannot be done due to circuit breaker
 ```
 
+Switching it again will result in work being done :)
+
 # Conclusion
 The outcome is a custom binary that performs the work you intend to do - and this is optional you could just use this mechanism to create an entirely custom Choria Server.
 
