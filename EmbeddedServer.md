@@ -108,6 +108,8 @@ I am leaving out the detail of what goes in the facts, the structure just needs 
 ```go
 package facts
 
+// imports not shown
+
 var f *os.File
 
 type factdata struct {
