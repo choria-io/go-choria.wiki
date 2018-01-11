@@ -44,6 +44,7 @@ import (
 
 var cserver *server.Instance
 var cfg *choria.Config
+var fw *choria.Framework
 
 // configures and sets up a Choria server instance
 func setupChoria() (*server.Instance, error) {
@@ -56,7 +57,7 @@ func setupChoria() (*server.Instance, error) {
   cfg.Choria.Interval = 60
   cfg.Loglevel = "info"
 
-  fw, err := choria.NewWithConfig(cfg)
+  fw, err = choria.NewWithConfig(cfg)
   // check err
 
   return server.NewInstance(fw)  
@@ -142,7 +143,7 @@ func Expose(ctx context.Context, wg *sync.WaitGroup, cfg *choria.Config) {
 func write() {
   tf, err := iotutil.Tempfile("", "")
   // check err
-  defer os.Remove(tf)
+  defer os.Remove(tf.Name())
 
   tf.Close()
 
@@ -173,6 +174,67 @@ With this package we need to make a small change to our earlier `main()` functio
   // starts the server, initial connects will also be interrupted by the context etc
   wg.Add(1)
   go cserver.Run(ctx, wg)
+
+  //
+  // code shown above continue
+  //
+}
+```
+
+## Create an agent
+
+We can create a custom agent so users can interact with us from the outside, here I'll just have one that flips a flag for some kind of circuit breaker for example.
+
+```go
+var suspendProcessing = false
+
+type switchReply struct {
+  Message string `json:"message"`
+  State   bool `json:"state"`
+}
+
+func registerAgent(ctx context.Context) error {
+  m := &agents.Metadata{
+    Name:        "circuit_breaker",
+    Description: "Circuit Breaker",
+    Author:      "R.I.Pienaar <rip@devco.net>",
+    Version:     "0.0.1",
+    License:     "Apache-2.0",
+    Timeout:     1,
+    URL:         "http://choria.io",
+  }
+
+  agent := mcorpc.New("circuit_breaker", metadata, fw, logrus.WithFields(logrus.Fields{"agent": "circuit_breaker"}))
+
+  err := agent.RegisterAction("switch", switchAction)
+  // check err
+
+  return cserver.RegisterAgent(ctx, "circuit_breaker", agent)
+}
+
+func switchAction(req *mcorpc.Request, reply *mcorpc.Reply, agent *mcorpc.Agent, conn choria.ConnectorInfo) {
+  suspendProcessing = !suspendProcessing
+
+  agent.Log.Infof("Switches the circuit breaker, suspendProcessing = %t", suspendProcessing)
+
+  reply.Data = &switchReply{"Switched the circuit breaker", suspendProcessing}
+}
+```
+
+This is the most super basic agent, lets modify main again to register this:
+
+```go
+  //
+  // code shown above
+  //
+
+  // register agent
+  err = registerAgent(ctx)
+  // check err
+
+  // start publishing facts
+  wg.Add(1)
+  go facts.Expose(ctx, wg, cfg)
 
   //
   // code shown above continue
