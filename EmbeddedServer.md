@@ -356,4 +356,4 @@ The outcome is a custom binary that performs the work you intend to do - and thi
 
 The server has a custom agent compiled into it, custom registration and facts and can be fully interacted with from the outside using the traditional ruby Choria.
 
-You'll have to make a DDL file for the ruby side to speak to it, I did not show that, but with that in place you could do `mco rpc circuit_breaker switch` and it will suspend or resume processing of your worker loop.
+You'll have to make a DDL file for the ruby side to speak to it, I did not show that, but with that in place you could do `mco rpc circuit_breaker switch --target acme` and it will suspend or resume processing of your worker loop.
