@@ -1,6 +1,6 @@
 # Embedding a Choria Server into another Go application
 
-One of, if not the very first, the desires with MCollective has been to make an embeddable Ruby server into other Ruby apps where one could perform admin tasks and adjust their run time behaviour.  This never materialised in Ruby mainly due to shifting goals but also to a large extend the nature of the Ruby runtime.
+One of the, if not the very first, desires with MCollective has been to make an embeddable Ruby server into other Ruby apps where one could perform admin tasks and adjust their run time behaviour.  This never materialised in Ruby mainly due to shifting goals but also to a large extend the nature of the Ruby runtime.
 
 With the Go based Choria Server embedding is viable, this article explores this feature.
 
