@@ -71,13 +71,7 @@ You don't have to `Run` this in a go proc, the initial connection is blocking bu
 The server uses contexts and waitgroups to handle a orderly shutdown:
 
 ```go
-func main() {
-  ctx, cancel := context.WithCancel(context.Background())
-  wg := &sync.WaitGroup{}
-
-  sigs := make(chan os.Signal, 1)
-  signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
-
+func runChoria(ctx context.Context, wg *sync.Waitgroup) {
   cserver, err = setupChoria()
   //check err
 
@@ -86,6 +80,16 @@ func main() {
   // and only register agents, registration etc after its initial connection
   wg.Add(1)
   cserver.Run(ctx, wg)
+}
+
+func main() {
+  ctx, cancel := context.WithCancel(context.Background())
+  wg := &sync.WaitGroup{}
+
+  sigs := make(chan os.Signal, 1)
+  signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
+
+  go runChoria(ctx, wg)
 
   for {
     select {
@@ -162,24 +166,22 @@ func write() {
 }
 ```
 
-With this package we need to make a small change to our earlier `main()` function:
+With this package we need to make a small change to our earlier `runChoria()` function:
 
 ```go
-  //
-  // code shown above
-  //
+func runChoria(ctx context.Context, wg *sync.Waitgroup) {
+  cserver, err = setupChoria()
+  //check err
 
-  // start publishing facts
+  // start publishing facts to a temp file
   wg.Add(1)
   go facts.Expose(ctx, wg, cfg)
 
   // starts the server, initial connects will also be interrupted by the context etc
+  // you can run this in a go routine but its up to you to track when thats started
+  // and only register agents, registration etc after its initial connection
   wg.Add(1)
-  go cserver.Run(ctx, wg)
-
-  //
-  // code shown above continue
-  //
+  cserver.Run(ctx, wg)
 }
 ```
 
@@ -228,23 +230,26 @@ func switchAction(req *mcorpc.Request, reply *mcorpc.Reply, agent *mcorpc.Agent,
 }
 ```
 
-This is the most super basic agent, lets modify main again to register this:
+This is the most super basic agent, lets modify `runChoria()` again to register this:
 
 ```go
-  //
-  // code shown above
-  //
+func runChoria(ctx context.Context, wg *sync.Waitgroup) {
+  cserver, err = setupChoria()
+  //check err
 
-  // register agent
-  err = registerAgent(ctx)
-  // check err
-
-  // start publishing facts
+  // start publishing facts to a temp file
   wg.Add(1)
   go facts.Expose(ctx, wg, cfg)
 
-  //
-  // code shown above continue
-  //
+  // starts the server, initial connects will also be interrupted by the context etc
+  // you can run this in a go routine but its up to you to track when thats started
+  // and only register agents, registration etc after its initial connection
+  wg.Add(1)
+  cserver.Run(ctx, wg)
+
+  // register agent this has to happen only after the server instance is up and running
+  // and had its initial connect done
+  err = registerAgent(ctx)
+  // check err
 }
 ```
