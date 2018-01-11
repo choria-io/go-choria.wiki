@@ -56,10 +56,13 @@ You'd perhaps have your own configuration file or CLI options, but lets assume t
 This program we are embedding into will do some processing of some form, here's a little placeholder function to show it doing regular work, it checks the `suspendProcessing` variable as a circuit breaker:
 
 ```go
+package main
+
 import (
-  "github.com/choria-io/go-choria/build"
-  "github.com/choria-io/go-choria/choria"
-  "github.com/choria-io/go-choria/server"
+	// and others
+	"github.com/choria-io/go-choria/choria"
+	"github.com/choria-io/go-choria/server"
+	"github.com/sirupsen/logrus"
 )
 
 var cserver *server.Instance
@@ -67,23 +70,25 @@ var cfg *choria.Config
 var fw *choria.Framework
 
 // flag the agent manages and other parts should check
-var suspendProcessing = false
+var allowWork = true
 
 // place holder for a loop you wish to do your work in, this has a basic
 // circuit breaker that we will later manage at run time using a Choria agent
 func doWork(ctx context.Context, wg *sync.WaitGroup) {
-  defer wg.Done()
+	defer wg.Done()
 
-  for {
-    select {
-      <-time.Tick(time.Duration(60) * time.Second):
-        if !suspendProcessing {
-          // do stuff
-        }
-      case <-ctx.Done():
-        return
-    }
-  }
+	for {
+		select {
+		case <-time.Tick(time.Duration(5) * time.Second):
+			if allowWork {
+				logrus.Infof("doing work....")
+			} else {
+				logrus.Infof("work cannot be done due to circuit breaker")
+			}
+		case <-ctx.Done():
+			return
+		}
+	}
 }
 ```
 
@@ -92,21 +97,33 @@ Here's the function that creates a Choria configuration and prepare an instance 
 ```go
 // configures and sets up a Choria server instance
 func setupChoria() (*server.Instance, error) {
-  cfg, err := choria.NewConfig("/dev/null")
-  // check err
+	var err error
 
-  cfg.Choria.MiddlewareHosts = []string{"choria1.example.net:4222", "choria2.example.net:4222"}
+	cfg, err = choria.NewConfig("/dev/null")
+	if err != nil {
+		return nil, err
+	}
 
-  // how often to publish data
-  cfg.RegisterInterval = 60
-  cfg.LogLevel = "info"
-  cfg.MainCollective = "acme"
-  cfg.Collectives = []string{"acme"}
+	cfg.Choria.MiddlewareHosts = []string{"demo.nats.io:4222"}
 
-  fw, err = choria.NewWithConfig(cfg)
-  // check err
+	// how often to publish data
+	cfg.RegisterInterval = 60
 
-  return server.NewInstance(fw)  
+	// basic setup thats needed because there is no config at all
+	cfg.LogLevel = "debug"
+	cfg.MainCollective = "acme"
+	cfg.Collectives = []string{"acme"}
+	cfg.RegistrationCollective = "acme"
+
+	// disable TLS so this works on the plain text demo.nats.io
+	cfg.DisableTLS = true
+
+	fw, err = choria.NewWithConfig(cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	return server.NewInstance(fw)
 }
 ```
 
@@ -116,39 +133,46 @@ The server uses contexts and waitgroups to handle a orderly shutdown:
 
 ```go
 func runChoria(ctx context.Context, wg *sync.WaitGroup) {
-  cserver, err = setupChoria()
-  //check err
+	defer wg.Done()
 
-  // starts the server, initial connects will also be interrupted by the context etc
-  wg.Add(1)
-  cserver.Run(ctx, wg)
+	// starts the server, initial connects will also be interrupted by the context etc
+	wg.Add(1)
+	cserver.Run(ctx, wg)
 }
 
 func main() {
-  ctx, cancel := context.WithCancel(context.Background())
-  wg := &sync.WaitGroup{}
+	var err error
 
-  sigs := make(chan os.Signal, 1)
-  signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
+	ctx, cancel := context.WithCancel(context.Background())
+	wg := &sync.WaitGroup{}
 
-  wg.Add(1)
-  go runChoria(ctx, wg)
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
 
-  wg.Add(1)
-  go doWork(ctx, wg)
+	cserver, err = setupChoria()
+	if err != nil {
+		logrus.Errorf("Choria could not be setup: %s", err)
+		os.Exit(1)
+	}
 
-  for {
-    select {
-      case sig := <-sigs:
-        fmt.Printf("Shutting down on %s", sig)
-	cancel()
-      case <-ctx.Done():
-        // waits for choria to cleanly shut down
-	wg.Wait()
-	cancel()
-	return
-    }
-  }
+	wg.Add(1)
+	go runChoria(ctx, wg)
+
+	wg.Add(1)
+	go doWork(ctx, wg)
+
+	for {
+		select {
+		case sig := <-sigs:
+			fmt.Printf("Shutting down on %s", sig)
+			cancel()
+		case <-ctx.Done():
+			// waits for choria to cleanly shut down
+			wg.Wait()
+			cancel()
+			return
+		}
+	}
 }
 ```
 
@@ -161,57 +185,87 @@ I am leaving out the detail of what goes in the facts, the structure just needs 
 ```go
 package facts
 
-// imports not shown
+import (
+	// not shown
+)
 
 var f *os.File
+var conf *choria.Config
+var err error
 
 type Factdata struct {
-   // whatever you like
+	Identity string `json:"identity"`
+	Time     int64  `json:"time"`
 }
 
 func Expose(ctx context.Context, wg *sync.WaitGroup, cfg *choria.Config) {
-  defer wg.Done()
+	defer wg.Done()
 
-  f, err := ioutil.Tempfile("", "acmefacts")
-  // check err
-  defer os.Remove(f.Name())
-  
-  // we will do atomic write to this file via renames, so not directly to it
-  f.Close()
+	conf = cfg
 
-  // discovery will find this file now and report on its contents as json format
-  cfg.FactSourceFile = f.Name()
+	f, err = ioutil.TempFile("", "acmefacts")
+	if err != nil {
+		logrus.Fatalf("Could not create fact temp file: %s", err)
+	}
+	defer os.Remove(f.Name())
 
-  for {
-    select {
-      <-time.Tick(time.Duration(60) * time.Second):
-        write()
-      case <-ctx.Done():
-        return
-    }
-  }
+	// we will do atomic write to this file via renames, so not directly to it
+	f.Close()
+
+	// discovery will find this file now and report on its contents as json format
+	cfg.Choria.FactSourceFile = f.Name()
+
+	writer := func() {
+		err := write()
+		if err != nil {
+			logrus.Warnf("Could not write fact data: %s", err)
+		}
+	}
+
+	logrus.Infof("Writing fact data to %s", f.Name())
+
+	writer()
+
+	for {
+		select {
+		case <-time.Tick(time.Duration(60) * time.Second):
+			writer()
+		case <-ctx.Done():
+			return
+		}
+	}
 }
 
-// Returns current set of Factdata
+// Data returns current set of Factdata
 func Data() Factdata {
-  return Factdata{ // whatever you like }
+	return Factdata{conf.Identity, time.Now().Unix()}
 }
 
-func write() {
-  tf, err := iotutil.Tempfile("", "")
-  // check err
-  defer os.Remove(tf.Name())
+func write() error {
+	tf, err := ioutil.TempFile("", "")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tf.Name())
 
-  tf.Close()
+	tf.Close()
 
-  j, err := json.Marshal(Data())
-  // check err
+	j, err := json.Marshal(Data())
+	if err != nil {
+		return err
+	}
 
-  err = ioutil.WriteFile(tf.Name(), j, 0644)
-  // check err
+	err = ioutil.WriteFile(tf.Name(), j, 0644)
+	if err != nil {
+		return err
+	}
 
-  err = os.Rename(tf.Name(), f.Name())
-  // check err
+	err = os.Rename(tf.Name(), f.Name())
+	if err != nil {
+		return err
+	}
+
+	return nil
 }
 ```
 
@@ -219,16 +273,15 @@ With this package we need to make a small change to our earlier `runChoria()` fu
 
 ```go
 func runChoria(ctx context.Context, wg *sync.WaitGroup) {
-  cserver, err = setupChoria()
-  //check err
+	defer wg.Done()
 
-  // start publishing facts to a temp file
-  wg.Add(1)
-  go facts.Expose(ctx, wg, cfg)
+	// start publishing facts to a temp file
+	wg.Add(1)
+	go facts.Expose(ctx, wg, cfg)
 
-  // starts the server, initial connects will also be interrupted by the context etc
-  wg.Add(1)
-  cserver.Run(ctx, wg)
+	// starts the server, initial connects will also be interrupted by the context etc
+	wg.Add(1)
+	cserver.Run(ctx, wg)
 }
 ```
 
@@ -237,67 +290,65 @@ func runChoria(ctx context.Context, wg *sync.WaitGroup) {
 We can create a custom agent so users can interact with us from the outside, here I'll just have one that flips a flag for some kind of circuit breaker for example.
 
 ```go
-// flag the agent manages and other parts should check
-var suspendProcessing = false
-
 // reply structure for the RPC agent
 type switchReply struct {
-  Message string `json:"message"`
-  State   bool `json:"state"`
+	Message string `json:"message"`
+	State   bool   `json:"state"`
 }
 
 func registerAgent(ctx context.Context) error {
-  // mcollective like metadata
-  m := &agents.Metadata{
-    Name:        "circuit_breaker",
-    Description: "Circuit Breaker",
-    Author:      "R.I.Pienaar <rip@devco.net>",
-    Version:     "0.0.1",
-    License:     "Apache-2.0",
-    Timeout:     1,
-    URL:         "http://choria.io",
-  }
+	// mcollective like metadata
+	m := &agents.Metadata{
+		Name:        "circuit_breaker",
+		Description: "Circuit Breaker",
+		Author:      "R.I.Pienaar <rip@devco.net>",
+		Version:     "0.0.1",
+		License:     "Apache-2.0",
+		Timeout:     1,
+		URL:         "http://choria.io",
+	}
 
-  agent := mcorpc.New("circuit_breaker", metadata, fw, logrus.WithFields(logrus.Fields{"agent": "circuit_breaker"}))
+	agent := mcorpc.New("circuit_breaker", m, fw, logrus.WithFields(logrus.Fields{"agent": "circuit_breaker"}))
 
-  err := agent.RegisterAction("switch", switchAction)
-  // check err
+	err := agent.RegisterAction("switch", switchAction)
+	if err != nil {
+		return err
+	}
 
-  // adds the agent to the running instance of the server
-  // this has to happen after its initial connect
-  return cserver.RegisterAgent(ctx, "circuit_breaker", agent)
+	// adds the agent to the running instance of the server
+	// this has to happen after its initial connect
+	return cserver.RegisterAgent(ctx, "circuit_breaker", agent)
 }
 
 func switchAction(req *mcorpc.Request, reply *mcorpc.Reply, agent *mcorpc.Agent, conn choria.ConnectorInfo) {
-  suspendProcessing = !suspendProcessing
+	allowWork = !allowWork
 
-  agent.Log.Infof("Switches the circuit breaker, suspendProcessing = %t", suspendProcessing)
+	agent.Log.Infof("Switches the circuit breaker, allowWork = %t", allowWork)
 
-  reply.Data = &switchReply{"Switched the circuit breaker", suspendProcessing}
+	reply.Data = &switchReply{fmt.Sprintf("Switched the circuit breaker, allowWork = %t", allowWork), allowWork}
 }
 ```
 
 This is the most super basic agent, lets modify `runChoria()` again to register this:
 
 ```go
-func runChoria(ctx context.Context, wg *sync.Waitgroup) {
-  defer wg.Done()
+func runChoria(ctx context.Context, wg *sync.WaitGroup) {
+	defer wg.Done()
 
-  cserver, err = setupChoria()
-  //check err
+	// start publishing facts to a temp file
+	wg.Add(1)
+	go facts.Expose(ctx, wg, cfg)
 
-  // start publishing facts to a temp file
-  wg.Add(1)
-  go facts.Expose(ctx, wg, cfg)
+	// starts the server, initial connects will also be interrupted by the context etc
+	wg.Add(1)
+	cserver.Run(ctx, wg)
 
-  // starts the server, initial connects will also be interrupted by the context etc
-  wg.Add(1)
-  cserver.Run(ctx, wg)
-
-  // register agent this has to happen only after the server instance is up and running
-  // and had its initial connect done
-  err = registerAgent(ctx)
-  // check err
+	// register agent this has to happen only after the server instance is up and running
+	// and had its initial connect done
+	err := registerAgent(ctx)
+	if err != nil {
+		logrus.Fatalf("Could not register choria agent: %s", err)
+	}
 }
 ```
 
@@ -310,59 +361,63 @@ The published messages will be wrapped in Choria protocol bits - signed, tamper 
 It goes to `acme.data` on the middleware and you can use a Choria Adapter to publish that into NATS Stream for processing using Stream Processing semantics.
 
 ```go
-type registration struct {}
+type registration struct{}
 
 func (r *registration) StartRegistration(ctx context.Context, wg *sync.WaitGroup, interval int, output chan *data.RegistrationItem) {
-  defer wg.Done()
-  
-  for {
-    select {
-      <-time.Tick(time.Duration(interval) * time.Second):
-        r.publish(output)
-      case <-ctx.Done():
-        return
-    }
-  }
+	defer wg.Done()
+
+	r.publish(output)
+
+	for {
+		select {
+		case <-time.Tick(time.Duration(interval) * time.Second):
+			r.publish(output)
+		case <-ctx.Done():
+			return
+		}
+	}
 }
 
 func (r *registration) publish(output chan *data.RegistrationItem) {
-  // jdat here is a variable with JSON data that you wish to publish, not shown how to make that
-  // its up to your code and needs, just make a struct and marshal it
-  jdat := `{"hello":"world"}`
-  
-  item := &data.RegistrationItem{
-    Data:        &j,
-    Destination: "acme.data",
-  }
+	// jdat here is a variable with JSON data that you wish to publish, not shown how to make that
+	// its up to your code and needs, just make a struct and marshal it
+	jdat := []byte(`{"hello":"world"}`)
 
-  output <- item
+	item := &data.RegistrationItem{
+		Data:        &jdat,
+		Destination: "acme.data",
+	}
+
+	output <- item
 }
 ```
 
 Again we modify the `runChoria()` to register this:
 
 ```go
-func runChoria(ctx context.Context, wg *sync.Waitgroup) {
-  defer wg.Done()
+func runChoria(ctx context.Context, wg *sync.WaitGroup) {
+	defer wg.Done()
 
-  cserver, err = setupChoria()
-  //check err
+	// start publishing facts to a temp file
+	wg.Add(1)
+	go facts.Expose(ctx, wg, cfg)
 
-  // start publishing facts to a temp file
-  wg.Add(1)
-  go facts.Expose(ctx, wg, cfg)
+	// starts the server, initial connects will also be interrupted by the context etc
+	wg.Add(1)
+	cserver.Run(ctx, wg)
 
-  // starts the server, initial connects will also be interrupted by the context etc
-  wg.Add(1)
-  cserver.Run(ctx, wg)
+	// register agent this has to happen only after the server instance is up and running
+	// and had its initial connect done
+	err := registerAgent(ctx)
+	if err != nil {
+		logrus.Fatalf("Could not register choria agent: %s", err)
+	}
 
-  // register agent this has to happen only after the server instance is up and running
-  // and had its initial connect done
-  err = registerAgent(ctx)
-  // check err
-
-  // register our registration provider, has to be done after Run()
-  cserver.RegisterRegistrationProvider(ctx, wg, &registration{})
+	// register our registration provider, has to be done after Run()
+	err = cserver.RegisterRegistrationProvider(ctx, wg, &registration{})
+	if err != nil {
+		logrus.Fatalf("Could not register registration provider: %s", err)
+	}
 }
 ```
 
