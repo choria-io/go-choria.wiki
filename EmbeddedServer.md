@@ -244,9 +244,6 @@ func runChoria(ctx context.Context, wg *sync.Waitgroup) {
   wg.Add(1)
   cserver.Run(ctx, wg)
 
-  if ctx.Done() {
-    return
-  }
   // register agent this has to happen only after the server instance is up and running
   // and had its initial connect done
   err = registerAgent(ctx)
