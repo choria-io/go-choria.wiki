@@ -67,22 +67,9 @@ func setupChoria() (*server.Instance, error) {
 }
 ```
 
-Next we'll want to create a method to run the server, this will start it up, do initial connection, start the core agents and get ready to process requests.
-
-You don't have to `Run` this in a go proc, the initial connection is blocking but once connected it will start processing in the background.  So you may run it in a proc if you wanted to cater for instant startup - probably when embedding it.
-
-The server uses contexts and waitgroups to handle a orderly shutdown:
+This program we are embedding into will do some processing of some form, here's a little placeholder function to show it doing regular work, it checks the `suspendProcessing` variable as a circuit breaker:
 
 ```go
-func runChoria(ctx context.Context, wg *sync.Waitgroup) {
-  cserver, err = setupChoria()
-  //check err
-
-  // starts the server, initial connects will also be interrupted by the context etc
-  wg.Add(1)
-  cserver.Run(ctx, wg)
-}
-
 // place holder for a loop you wish to do your work in, this has a basic
 // circuit breaker that we will later manage at run time using a Choria agent
 func doWork(ctx context.Context, wg *sync.Waitgroup) {
@@ -98,6 +85,20 @@ func doWork(ctx context.Context, wg *sync.Waitgroup) {
         return
     }
   }
+}
+```
+Next we'll want to create a method to run the server, this will start it up, do initial connection, start the core agents and get ready to process requests.
+
+The server uses contexts and waitgroups to handle a orderly shutdown:
+
+```go
+func runChoria(ctx context.Context, wg *sync.Waitgroup) {
+  cserver, err = setupChoria()
+  //check err
+
+  // starts the server, initial connects will also be interrupted by the context etc
+  wg.Add(1)
+  cserver.Run(ctx, wg)
 }
 
 func main() {
