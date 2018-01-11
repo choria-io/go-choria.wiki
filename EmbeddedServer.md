@@ -98,10 +98,10 @@ func setupChoria() (*server.Instance, error) {
   cfg.Choria.MiddlewareHosts = []string{"choria1.example.net:4222", "choria2.example.net:4222"}
 
   // how often to publish data
-  cfg.Choria.Interval = 60
-  cfg.Loglevel = "info"
+  cfg.RegisterInterval = 60
+  cfg.LogLevel = "info"
   cfg.MainCollective = "acme"
-  cfg.KnownCollective = []string{"acme"}
+  cfg.Collectives = []string{"acme"}
 
   fw, err = choria.NewWithConfig(cfg)
   // check err
