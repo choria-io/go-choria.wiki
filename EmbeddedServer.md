@@ -29,6 +29,16 @@ Together these features create the ability to construct a flexible, scalable, di
 
 A small project that embeds Choria in this manner is my example [choriapi](https://github.com/ripienaar/choriapi) project, it does not yet use the provisioning features though.
 
+# Example
+
+I will walk through creating a small custom binary that embeds a Choria server while performing some work in a loop.
+
+The example will publish data about it's internals regularly to the network secured using the Choria protocol and you will be able to interact with it - stop and resume processing - via a circuit breaker using `mco rpc circuit_breaker switch` CLI.
+
+I'll be discoverable and you can have custom facts about the specific instance to help you find them in the group of similar running instances of this.
+
+It will run in a custom sub collective where you can put all these same processes if you wish.
+
 ## Embedding a server
 
 Let's look at doing the basic server embedding, starting, stopping etc.  Right now there will be no custom agents, discovery, facts etc. those will follow later
@@ -82,6 +92,8 @@ func setupChoria() (*server.Instance, error) {
   // how often to publish data
   cfg.Choria.Interval = 60
   cfg.Loglevel = "info"
+  cfg.MainCollective = "acme"
+  cfg.KnownCollective = []string{"acme"}
 
   fw, err = choria.NewWithConfig(cfg)
   // check err
@@ -338,3 +350,10 @@ func runChoria(ctx context.Context, wg *sync.Waitgroup) {
   cserver.RegisterRegistrationProvider(ctx, wg, &registration{})
 }
 ```
+
+# Conclusion
+The outcome is a custom binary that performs the work you intend to do - and this is optional you could just use this mechanism to create an entirely custom Choria Server.
+
+The server has a custom agent compiled into it, custom registration and facts and can be fully interacted with from the outside using the traditional ruby Choria.
+
+You'll have to make a DDL file for the ruby side to speak to it, I did not show that, but with that in place you could do `mco rpc circuit_breaker switch` and it will suspend or resume processing of your worker loop.
