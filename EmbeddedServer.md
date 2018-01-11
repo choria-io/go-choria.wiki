@@ -160,13 +160,9 @@ func write() {
 With this package we need to make a small change to our earlier `main()` function:
 
 ```go
-func main() {
   //
   // code shown above
   //
-
-  cserver, err = setupChoria()
-  //check err
 
   // start publishing facts
   wg.Add(1)
