@@ -71,7 +71,7 @@ var suspendProcessing = false
 
 // place holder for a loop you wish to do your work in, this has a basic
 // circuit breaker that we will later manage at run time using a Choria agent
-func doWork(ctx context.Context, wg *sync.Waitgroup) {
+func doWork(ctx context.Context, wg *sync.WaitGroup) {
   defer wg.Done()
 
   for {
@@ -115,7 +115,7 @@ Next we'll want to create a method to run the server, this will start it up, do 
 The server uses contexts and waitgroups to handle a orderly shutdown:
 
 ```go
-func runChoria(ctx context.Context, wg *sync.Waitgroup) {
+func runChoria(ctx context.Context, wg *sync.WaitGroup) {
   cserver, err = setupChoria()
   //check err
 
@@ -218,7 +218,7 @@ func write() {
 With this package we need to make a small change to our earlier `runChoria()` function:
 
 ```go
-func runChoria(ctx context.Context, wg *sync.Waitgroup) {
+func runChoria(ctx context.Context, wg *sync.WaitGroup) {
   cserver, err = setupChoria()
   //check err
 
