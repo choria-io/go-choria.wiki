@@ -421,6 +421,81 @@ func runChoria(ctx context.Context, wg *sync.WaitGroup) {
 }
 ```
 
+## Running
+When I run this final product it looks like this:
+
+```
+INFO[0000] Initial servers: []choria.Server{choria.Server{Host:"demo.nats.io", Port:4222, Scheme:"nats"}}  component=server identity=dust.local
+INFO[0000] Writing fact data to /var/folders/_c/t9z4bgvj7yz77d94rkcxkz5h0000gn/T/acmefacts800973235
+INFO[0000] Connected to nats://demo.nats.io:4222         component=server identity=dust.local
+INFO[0000] Registering new agent discovery of type discovery  component=server identity=dust.local subsystem=agents
+INFO[0000] Subscribing agent discovery to acme.broadcast.agent.discovery  component=server identity=dust.local subsystem=agents
+DEBU[0000] Susbscribing to acme.broadcast.agent.discovery in group '' on server nats://demo.nats.io:4222  component=server identity=dust.local
+INFO[0000] Registering new agent choria_util of type choria_util  component=server identity=dust.local subsystem=agents
+INFO[0000] Subscribing agent choria_util to acme.broadcast.agent.choria_util  component=server identity=dust.local subsystem=agents
+DEBU[0000] Susbscribing to acme.broadcast.agent.choria_util in group '' on server nats://demo.nats.io:4222  component=server identity=dust.local
+INFO[0000] Subscribing node dust.local to acme.node.dust.local  component=server identity=dust.local
+DEBU[0000] Susbscribing to acme.node.dust.local in group '' on server nats://demo.nats.io:4222  component=server identity=dust.local
+INFO[0000] Registering new agent circuit_breaker of type circuit_breaker  component=server identity=dust.local subsystem=agents
+INFO[0000] Subscribing agent circuit_breaker to acme.broadcast.agent.circuit_breaker  component=server identity=dust.local subsystem=agents
+DEBU[0000] Susbscribing to acme.broadcast.agent.circuit_breaker in group '' on server nats://demo.nats.io:4222  component=server identity=dust.local
+DEBU[0000] Sending a broadcast message to NATS target 'acme.data' for message 4b44d5119171498781203b91f2a4f0d0 type request
+DEBU[0000] Publishing 4399 bytes to acme.data
+INFO[0005] doing work....
+INFO[0010] doing work....
+INFO[0015] doing work....
+INFO[0020] doing work....
+INFO[0025] doing work....
+INFO[0030] doing work....
+INFO[0035] doing work....
+INFO[0040] doing work....
+INFO[0045] doing work....
+INFO[0050] doing work....
+INFO[0055] doing work....
+INFO[0060] doing work....
+DEBU[0060] Sending a broadcast message to NATS target 'acme.data' for message 3940faf3c9a0411b957ad51a409ad873 type request
+DEBU[0060] Publishing 4399 bytes to acme.data
+INFO[0065] doing work....
+```
+
+You can see all the agents registering, facts publishing starting, registration starting and finally our work loop running, lets switch it:
+
+```
+% ./mco rpc circuit_breaker switch --dm=mc --target acme
+Discovering hosts using the mc method for 2 second(s) .... 1
+
+ * [ ============================================================> ] 1 / 1
+
+
+dust.local
+   message: Switched the circuit breaker, allowWork = true
+     state: true
+
+
+
+Finished processing 1 / 1 hosts in 460.93 ms
+```
+
+And the resulting log:
+
+```
+DEBU[0098] Secure Request signature verified using /Users/rip/.puppetlabs/etc/puppet/ssl/choria_secuirty/public_certs/rip.mcollective.pem
+DEBU[0098] Matching request 82f44d6fd5205da4bba07f8b7f1b5f11 with agent filters '[]string{"circuit_breaker"}'  component=server identity=dust.local subsystem=discovery
+DEBU[0098] Handling message 82f44d6fd5205da4bba07f8b7f1b5f11 with timeout 2000000000  component=server identity=dust.local subsystem=agents
+DEBU[0098] Sending a broadcast message to NATS target 'acme.reply.dev1.devco.net.25473.1' for message 82f44d6fd5205da4bba07f8b7f1b5f11 type reply
+DEBU[0098] Publishing 557 bytes to acme.reply.dev1.devco.net.25473.1
+INFO[0100] doing work....
+DEBU[0100] Secure Request signature verified using /Users/rip/.puppetlabs/etc/puppet/ssl/choria_secuirty/public_certs/rip.mcollective.pem
+DEBU[0100] Matching request 4e3b281b048058bd9ef39a5e4dfae613 with agent filters '[]string{"circuit_breaker"}'  component=server identity=dust.local subsystem=discovery
+DEBU[0100] Handling message 4e3b281b048058bd9ef39a5e4dfae613 with timeout 1000000000  component=server identity=dust.local subsystem=agents
+INFO[0100] Handling message 4e3b281b048058bd9ef39a5e4dfae613 for circuit_breaker#switch from choria=rip.mcollective  agent=circuit_breaker
+INFO[0100] Switches the circuit breaker, allowWork = false  agent=circuit_breaker
+DEBU[0100] Sending a broadcast message to NATS target 'acme.reply.dev1.devco.net.25473.2' for message 4e3b281b048058bd9ef39a5e4dfae613 type reply
+DEBU[0100] Publishing 769 bytes to acme.reply.dev1.devco.net.25473.2
+
+INFO[0105] work cannot be done due to circuit breaker
+```
+
 # Conclusion
 The outcome is a custom binary that performs the work you intend to do - and this is optional you could just use this mechanism to create an entirely custom Choria Server.
 
