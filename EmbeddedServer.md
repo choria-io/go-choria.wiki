@@ -4,6 +4,10 @@ One of, if not the very first, the desires with MCollective has been to make an 
 
 With the Go based Choria Server embedding is viable, this article explores this feature.
 
+TODO:
+
+  * Show provisioning
+
 ## Why?
 
 ### Server process live-administration
