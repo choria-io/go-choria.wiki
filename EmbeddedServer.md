@@ -37,11 +37,15 @@ A small project that embeds Choria in this manner is my example [choriapi](https
 
 I will walk through creating a small custom binary that embeds a Choria server while performing some work in a loop.
 
-The example will publish data about it's internals regularly to the network secured using the Choria protocol and you will be able to interact with it - stop and resume processing - via a circuit breaker using `mco rpc circuit_breaker switch` CLI.
+The example will publish data about it's internals regularly to the network secured using the Choria protocol so it's tamper proof and you can verify the publisher really did publish it.
 
-I'll be discoverable and you can have custom facts about the specific instance to help you find them in the group of similar running instances of this.
+You will be able to receive this data using a Choria Broker and using it's Protocol Adapters republish that data into a NATS Streaming Server topic where you can process the data using Stream Processing tools.
 
-It will run in a custom sub collective where you can put all these same processes if you wish.
+You will be able to interact with it - stop and resume processing - via a circuit breaker using `mco rpc circuit_breaker switch` CLI.
+
+It'll be discoverable and you can have custom facts about the specific instance to help you find them in the group of similar running instances of this.
+
+It will run in a custom sub-collective where you can put all these same processes if you wish.
 
 ## Embedding a server
 
