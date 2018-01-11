@@ -28,3 +28,71 @@ This is all functions the agent system in Choria would be well suited for.  The 
 Together these features create the ability to construct a flexible, scalable, distributed IoT network that's secure and fit for ones specific needs.
 
 A small project that embeds Choria in this manner is my example [choriapi](https://github.com/ripienaar/choriapi) project, it does not yet use the provisioning features though.
+
+## Embedding a server
+
+Let's look at doing the basic server embedding, starting, stopping etc.  Right now there will be no custom agents, discovery, facts etc. those will follow later
+
+You'd perhaps have your own configuration file or CLI options, but lets assume there's no Choria compatible configuration, we have to make a config and instance of the server:
+
+```go
+import (
+  "github.com/choria-io/go-choria/build"
+  "github.com/choria-io/go-choria/choria"
+  "github.com/choria-io/go-choria/server"
+)
+
+var cserver *server.Instance
+
+// configures and sets up a Choria server instance
+func setupChoria() (*server.Instance, error) {
+  cfg, err := choria.NewConfig("/dev/null")
+  // check err
+
+  cfg.Choria.MiddlewareHosts = []string{"choria1.example.net:4222", "choria2.example.net:4222"}
+
+  // how often to publish data
+  cfg.Choria.Interval = 60
+  cfg.Loglevel = "info"
+
+  fw, err := choria.NewWithConfig(cfg)
+  // check err
+
+  return server.NewInstance(fw)  
+}
+```
+
+Next we'll want to create a method to run the server, this will start it up, do initial connection, start the core agents and get ready to process requests.
+
+You don't have to `Run` this in a go proc, the initial connection is blocking but once connected it will start processing in the background.  So you may run it in a proc if you wanted to cater for instant startup - probably when embedding it.
+
+The server uses contexts and waitgroups to handle a orderly shutdown:
+
+```go
+func main() {
+  ctx, cancel := context.WithCancel(context.Background())
+  wg := &sync.WaitGroup{}
+
+  sigs := make(chan os.Signal, 1)
+  signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
+
+  cserver, err = setupChoria()
+  //check err
+
+  // blocks until connected then background process
+  cserver.Run(ctx, wg)
+
+  for {
+    select {
+      case sig := <-sigs:
+        fmt.Printf("Shutting down on %s", sig)
+	cancel()
+      case <-ctx.Done():
+        // waits for choria to cleanly shut down
+	wg.Wait()
+	cancel()
+	return
+    }
+  }
+}
+```
