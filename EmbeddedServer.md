@@ -273,3 +273,64 @@ func runChoria(ctx context.Context, wg *sync.Waitgroup) {
   // check err
 }
 ```
+
+## Publish metrics regularly
+
+Finally we can utilise registration to publish internals of our process regularly, metrics or facts, whatever I'll leave the detail of what is being published out
+
+```go
+type registration struct {}
+
+func (r *registration) StartRegistration(ctx context.Context, wg *sync.WaitGroup, interval int, output chan *data.RegistrationItem) {
+  defer wg.Done()
+  
+  for {
+    select {
+      <-time.Tick(time.Duration(interval) * time.Second):
+        r.publish(output)
+      case <-ctx.Done():
+        return
+    }
+  }
+}
+
+func (r *registration) publish(output chan *data.RegistrationItem) {
+  // jdat here is a variable with JSON data that you wish to publish, not shown how to make that
+  // its up to your code
+  jdat := `{"hello":"world"}`
+  
+  item := &data.RegistrationItem{
+    Data:        &j,
+    Destination: "acme.data",
+  }
+
+  output <- item
+}
+```
+
+Again we modify the `runChoria()` to register this:
+
+```go
+func runChoria(ctx context.Context, wg *sync.Waitgroup) {
+  defer wg.Done()
+
+  cserver, err = setupChoria()
+  //check err
+
+  // start publishing facts to a temp file
+  wg.Add(1)
+  go facts.Expose(ctx, wg, cfg)
+
+  // starts the server, initial connects will also be interrupted by the context etc
+  wg.Add(1)
+  cserver.Run(ctx, wg)
+
+  // register agent this has to happen only after the server instance is up and running
+  // and had its initial connect done
+  err = registerAgent(ctx)
+  // check err
+
+  // register our registration provider, has to be done after Run()
+  cserver.RegisterRegistrationProvider(ctx, wg, &registration{})
+}
+```
