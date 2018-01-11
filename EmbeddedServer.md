@@ -76,8 +76,6 @@ func runChoria(ctx context.Context, wg *sync.Waitgroup) {
   //check err
 
   // starts the server, initial connects will also be interrupted by the context etc
-  // you can run this in a go routine but its up to you to track when thats started
-  // and only register agents, registration etc after its initial connection
   wg.Add(1)
   cserver.Run(ctx, wg)
 }
@@ -89,6 +87,7 @@ func main() {
   sigs := make(chan os.Signal, 1)
   signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
 
+  wg.Add(1)
   go runChoria(ctx, wg)
 
   for {
@@ -178,8 +177,6 @@ func runChoria(ctx context.Context, wg *sync.Waitgroup) {
   go facts.Expose(ctx, wg, cfg)
 
   // starts the server, initial connects will also be interrupted by the context etc
-  // you can run this in a go routine but its up to you to track when thats started
-  // and only register agents, registration etc after its initial connection
   wg.Add(1)
   cserver.Run(ctx, wg)
 }
@@ -234,6 +231,8 @@ This is the most super basic agent, lets modify `runChoria()` again to register 
 
 ```go
 func runChoria(ctx context.Context, wg *sync.Waitgroup) {
+  defer wg.Done()
+
   cserver, err = setupChoria()
   //check err
 
@@ -242,11 +241,12 @@ func runChoria(ctx context.Context, wg *sync.Waitgroup) {
   go facts.Expose(ctx, wg, cfg)
 
   // starts the server, initial connects will also be interrupted by the context etc
-  // you can run this in a go routine but its up to you to track when thats started
-  // and only register agents, registration etc after its initial connection
   wg.Add(1)
   cserver.Run(ctx, wg)
 
+  if ctx.Done() {
+    return
+  }
   // register agent this has to happen only after the server instance is up and running
   // and had its initial connect done
   err = registerAgent(ctx)
