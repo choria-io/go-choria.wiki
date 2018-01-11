@@ -46,6 +46,9 @@ var cserver *server.Instance
 var cfg *choria.Config
 var fw *choria.Framework
 
+// flag the agent manages and other parts should check
+var suspendProcessing = false
+
 // configures and sets up a Choria server instance
 func setupChoria() (*server.Instance, error) {
   cfg, err := choria.NewConfig("/dev/null")
@@ -80,6 +83,23 @@ func runChoria(ctx context.Context, wg *sync.Waitgroup) {
   cserver.Run(ctx, wg)
 }
 
+// place holder for a loop you wish to do your work in, this has a basic
+// circuit breaker that we will later manage at run time using a Choria agent
+func doWork(ctx context.Context, wg *sync.Waitgroup) {
+  defer wg.Done()
+
+  for {
+    select {
+      <-time.Tick(time.Duration(60) * time.Second):
+        if !suspendProcessing {
+          // do stuff
+        }
+      case <-ctx.Done():
+        return
+    }
+  }
+}
+
 func main() {
   ctx, cancel := context.WithCancel(context.Background())
   wg := &sync.WaitGroup{}
@@ -89,6 +109,9 @@ func main() {
 
   wg.Add(1)
   go runChoria(ctx, wg)
+
+  wg.Add(1)
+  go doWork(ctx, wg)
 
   for {
     select {
