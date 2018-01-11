@@ -161,7 +161,7 @@ package facts
 
 var f *os.File
 
-type factdata struct {
+type Factdata struct {
    // whatever you like
 }
 
@@ -188,6 +188,11 @@ func Expose(ctx context.Context, wg *sync.WaitGroup, cfg *choria.Config) {
   }
 }
 
+// Returns current set of Factdata
+func Data() Factdata {
+  return Factdata{ // whatever you like }
+}
+
 func write() {
   tf, err := iotutil.Tempfile("", "")
   // check err
@@ -195,9 +200,7 @@ func write() {
 
   tf.Close()
 
-  facts := factdata{ // whatever you like }
-
-  j, err := json.Marshal(facts)
+  j, err := json.Marshal(Data())
   // check err
 
   err = ioutil.WriteFile(tf.Name(), j, 0644)
