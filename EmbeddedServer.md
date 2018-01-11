@@ -103,6 +103,8 @@ func main() {
 
 You have the basic server up and running, lets look at adding some facts so discovery can work.  We'll do this in a package called `facts`.  Since Choria only allows reading facts from a file we'll setup a temp file and write into that regularly.
 
+I am leaving out the detail of what goes in the facts, the structure just needs to be something that can be used by `json.Marshal`
+
 ```go
 package facts
 
