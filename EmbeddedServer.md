@@ -43,6 +43,7 @@ import (
 )
 
 var cserver *server.Instance
+var cfg *choria.Config
 
 // configures and sets up a Choria server instance
 func setupChoria() (*server.Instance, error) {
@@ -79,8 +80,9 @@ func main() {
   cserver, err = setupChoria()
   //check err
 
-  // blocks until connected then background process
-  cserver.Run(ctx, wg)
+  // starts the server, initial connects will also be interrupted by the context etc
+  wg.Add(1)
+  go cserver.Run(ctx, wg)
 
   for {
     select {
@@ -94,5 +96,86 @@ func main() {
 	return
     }
   }
+}
+```
+
+## Exposing facts
+
+You have the basic server up and running, lets look at adding some facts so discovery can work.  We'll do this in a package called `facts`.  Since Choria only allows reading facts from a file we'll setup a temp file and write into that regularly.
+
+```go
+package facts
+
+var f *os.File
+
+type factdata struct {
+   // whatever you like
+}
+
+func Expose(ctx context.Context, wg *sync.WaitGroup, cfg *choria.Config) {
+  defer wg.Done()
+
+  f, err := ioutil.Tempfile("", "acmefacts")
+  // check err
+  defer os.Remove(f.Name())
+  
+  // we will do atomic write to this file via renames, so not directly to it
+  f.Close()
+
+  // discovery will find this file now and report on its contents as json format
+  cfg.FactSourceFile = f.Name()
+
+  for {
+    select {
+      <-time.Tick(time.Duration(60) * time.Second):
+        write()
+      case <-ctx.Done():
+        return
+    }
+  }
+}
+
+func write() {
+  tf, err := iotutil.Tempfile("", "")
+  // check err
+  defer os.Remove(tf)
+
+  tf.Close()
+
+  facts := factdata{ // whatever you like }
+
+  j, err := json.Marshal(facts)
+  // check err
+
+  err = ioutil.WriteFile(tf.Name(), j, 0644)
+  // check err
+
+  err = os.Rename(tf.Name(), f.Name())
+  // check err
+}
+```
+
+With this package we need to make a small change to our earlier `main()` function:
+
+```go
+func main() {
+  //
+  // code shown above
+  //
+
+  cserver, err = setupChoria()
+  //check err
+
+  // start publishing facts
+  wg.Add(1)
+  go facts.Expose(ctx, wg, cfg)
+
+  // starts the server, initial connects will also be interrupted by the context etc
+  wg.Add(1)
+  go cserver.Run(ctx, wg)
+
+  //
+  // code shown above continue
+  //
 }
 ```
