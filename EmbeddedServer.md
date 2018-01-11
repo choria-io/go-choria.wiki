@@ -294,9 +294,13 @@ func runChoria(ctx context.Context, wg *sync.Waitgroup) {
 }
 ```
 
-## Publish metrics regularly
+## Publish internal data regularly
 
-Finally we can utilise registration to publish internals of our process regularly, metrics or facts, whatever I'll leave the detail of what is being published out
+Finally we can utilise registration to publish internals of our process regularly, metrics or facts, whatever I'll leave the detail of what is being published out.
+
+The published messages will be wrapped in Choria protocol bits - signed, tamper proof, authentication assured by certname and so forth.  
+
+It goes to `acme.data` on the middleware and you can use a Choria Adapter to publish that into NATS Stream for processing using Stream Processing semantics.
 
 ```go
 type registration struct {}
@@ -316,7 +320,7 @@ func (r *registration) StartRegistration(ctx context.Context, wg *sync.WaitGroup
 
 func (r *registration) publish(output chan *data.RegistrationItem) {
   // jdat here is a variable with JSON data that you wish to publish, not shown how to make that
-  // its up to your code
+  // its up to your code and needs, just make a struct and marshal it
   jdat := `{"hello":"world"}`
   
   item := &data.RegistrationItem{
