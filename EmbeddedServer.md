@@ -33,7 +33,9 @@ A small project that embeds Choria in this manner is my example [choriapi](https
 
 Let's look at doing the basic server embedding, starting, stopping etc.  Right now there will be no custom agents, discovery, facts etc. those will follow later
 
-You'd perhaps have your own configuration file or CLI options, but lets assume there's no Choria compatible configuration, we have to make a config and instance of the server:
+You'd perhaps have your own configuration file or CLI options, but lets assume there's no Choria compatible configuration, we have to make a config and instance of the server.
+
+This program we are embedding into will do some processing of some form, here's a little placeholder function to show it doing regular work, it checks the `suspendProcessing` variable as a circuit breaker:
 
 ```go
 import (
@@ -49,6 +51,27 @@ var fw *choria.Framework
 // flag the agent manages and other parts should check
 var suspendProcessing = false
 
+// place holder for a loop you wish to do your work in, this has a basic
+// circuit breaker that we will later manage at run time using a Choria agent
+func doWork(ctx context.Context, wg *sync.Waitgroup) {
+  defer wg.Done()
+
+  for {
+    select {
+      <-time.Tick(time.Duration(60) * time.Second):
+        if !suspendProcessing {
+          // do stuff
+        }
+      case <-ctx.Done():
+        return
+    }
+  }
+}
+```
+
+Here's the function that creates a Choria configuration and prepare an instance of the Choria Server
+
+```go
 // configures and sets up a Choria server instance
 func setupChoria() (*server.Instance, error) {
   cfg, err := choria.NewConfig("/dev/null")
@@ -67,26 +90,6 @@ func setupChoria() (*server.Instance, error) {
 }
 ```
 
-This program we are embedding into will do some processing of some form, here's a little placeholder function to show it doing regular work, it checks the `suspendProcessing` variable as a circuit breaker:
-
-```go
-// place holder for a loop you wish to do your work in, this has a basic
-// circuit breaker that we will later manage at run time using a Choria agent
-func doWork(ctx context.Context, wg *sync.Waitgroup) {
-  defer wg.Done()
-
-  for {
-    select {
-      <-time.Tick(time.Duration(60) * time.Second):
-        if !suspendProcessing {
-          // do stuff
-        }
-      case <-ctx.Done():
-        return
-    }
-  }
-}
-```
 Next we'll want to create a method to run the server, this will start it up, do initial connection, start the core agents and get ready to process requests.
 
 The server uses contexts and waitgroups to handle a orderly shutdown:
